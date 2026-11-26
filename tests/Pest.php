@@ -125,6 +125,45 @@ function mock_wp_functions() {
         }
     }
 
+    if (!function_exists('get_bloginfo')) {
+        function get_bloginfo($show = 'name') {
+            global $mock_bloginfo;
+            return $mock_bloginfo[$show] ?? 'Gartenzebra';
+        }
+    }
+
+    if (!function_exists('get_locale')) {
+        function get_locale() {
+            global $mock_locale;
+            return $mock_locale ?? 'de_DE';
+        }
+    }
+
+    if (!function_exists('wp_get_attachment_image_url')) {
+        function wp_get_attachment_image_url($attachment_id, $size = 'thumbnail', $icon = false) {
+            return 'http://example.com/wp-content/uploads/image-' . $attachment_id . '.jpg';
+        }
+    }
+
+    if (!function_exists('status_header')) {
+        function status_header($code, $description = '') {
+            global $mock_status_header;
+            $mock_status_header = $code;
+        }
+    }
+
+    if (!function_exists('apply_filters')) {
+        function apply_filters($tag, $value, ...$args) {
+            global $mock_filter_callbacks;
+            if (isset($mock_filter_callbacks[$tag])) {
+                foreach ($mock_filter_callbacks[$tag] as $callback) {
+                    $value = call_user_func($callback, $value, ...$args);
+                }
+            }
+            return $value;
+        }
+    }
+
     if (!function_exists('sanitize_title')) {
         function sanitize_title($title) {
             return strtolower(str_replace(' ', '-', $title));

@@ -159,11 +159,17 @@ get_footer();
 
 ## Title, Meta Description, Canonical URL & SEO Integration
 
-The plugin automatically handles search engine title tags, meta descriptions, and canonicalization for virtual pages:
+The plugin automatically provides comprehensive SEO signals for virtual pages:
 - **`wp_head` Output**:
   - Injects `<title>` tag when the active theme does not declare `title-tag` theme support.
   - Injects `<meta name="description" content="...">` when no dedicated SEO plugin is rendering it.
   - Injects `<link rel="canonical" href="...">` directly into the document `<head>`.
+  - Injects Open Graph (`og:type`, `og:title`, `og:description`, `og:url`, `og:site_name`, `og:image`) and Twitter Card (`twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`) metadata when no external SEO plugin is active.
+  - Injects Schema.org JSON-LD structured data (`WebSite`, `WebPage`, `BreadcrumbList`, and `Service` entities) with support for the `vpg_schema_json_ld` filter hook.
+- **Robots & Indexing Directives**:
+  - Sets HTTP 200 status header and clears 404 flags on `$wp_query` when a virtual route matches.
+  - Hooks into WordPress core `wp_robots` filter to enforce indexable crawl directives (`index`, `follow`, `max-image-preview:large`, `max-snippet:-1`, `max-video-preview:-1`).
+  - Hooks into The SEO Framework's `the_seo_framework_robots_meta_array` and `the_seo_framework_robots_meta` filters to prevent accidental `noindex` directives from query resets.
 - **Title Filters**: Hooks into `pre_get_document_title`, `document_title_parts`, `wp_title`, and The SEO Framework's title filters (`the_seo_framework_title`, `the_seo_framework_pro_title`, `the_seo_framework_title_from_custom_field`, `the_seo_framework_ogtitle_output`, `the_seo_framework_twittertitle_output`) so HTML `<title>` and social meta tags reflect the generated page title.
 - **Meta Description Filters**: Hooks into The SEO Framework's description filters (`the_seo_framework_description_output`, `the_seo_framework_custom_field_description`, `the_seo_framework_generated_description`, `the_seo_framework_ogdescription_output`, `the_seo_framework_twitterdescription_output`).
 - **Canonical URL Filters**: Hooks into WordPress core `get_canonical_url` and The SEO Framework's `the_seo_framework_canonical_url` filter.

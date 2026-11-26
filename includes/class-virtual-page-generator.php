@@ -60,13 +60,17 @@ class VirtualPageGenerator
         // Core hooks
         add_action("init", [$this, "register_post_types"]);
         add_action("admin_menu", [$this, "add_admin_menu"]);
+        add_action("template_redirect", [$this, "handle_virtual_page_status"], 0);
         add_filter("template_include", [$this, "handle_virtual_page"]);
         add_filter("pre_get_document_title", [$this, "filter_document_title"], 10);
         add_filter("document_title_parts", [$this, "filter_document_title_parts"], 10);
         add_filter("wp_title", [$this, "filter_wp_title"], 10, 3);
+        add_filter("wp_robots", [$this, "filter_wp_robots"], 10);
         add_action("wp_head", [$this, "output_title_tag"], 1);
         add_action("wp_head", [$this, "output_meta_description"], 2);
+        add_action("wp_head", [$this, "output_social_meta_tags"], 3);
         add_action("wp_head", [$this, "output_canonical_url"]);
+        add_action("wp_head", [$this, "output_schema_json_ld"], 10);
         add_filter("get_canonical_url", [$this, "filter_canonical_url"], 10, 2);
         add_action("wp_sitemaps_init", [$this, "init_sitemaps"]);
         add_filter(
@@ -126,6 +130,18 @@ class VirtualPageGenerator
         add_filter(
             "the_seo_framework_twitterdescription_output",
             [$this, "filter_tsf_description"],
+            10,
+            2,
+        );
+        add_filter(
+            "the_seo_framework_robots_meta_array",
+            [$this, "filter_tsf_robots_meta_array"],
+            10,
+            2,
+        );
+        add_filter(
+            "the_seo_framework_robots_meta",
+            [$this, "filter_tsf_robots_meta"],
             10,
             2,
         );
@@ -507,6 +523,246 @@ class VirtualPageGenerator
             return $data["canonical_url"];
         }
         return $url;
+    }
+
+    /**
+     * Handle HTTP status header and 404 state for virtual pages.
+     */
+    public function handle_virtual_page_status(): void
+    {
+        $template_id = get_query_var("vpg_template_id");
+        $service_slug = get_query_var("vpg_service_slug");
+        $location_slug = get_query_var("vpg_location_slug");
+
+        if ($template_id || ($service_slug && $location_slug)) {
+            $data = $this->get_page_data();
+            global $wp_query;
+            if (!empty($data)) {
+                if (isset($wp_query) && is_object($wp_query)) {
+                    $wp_query->is_404 = false;
+                }
+                if (function_exists("status_header")) {
+                    status_header(200);
+                }
+            }
+        }
+    }
+
+    /**
+     * Filter WordPress core robots directives for virtual pages.
+     *
+     * @param array<string, bool|string> $robots
+     * @return array<string, bool|string>
+     */
+    public function filter_wp_robots(array $robots = []): array
+    {
+        $data = $this->get_page_data();
+        if (!empty($data)) {
+            unset($robots["noindex"], $robots["nofollow"], $robots["noarchive"]);
+            $robots["index"] = true;
+            $robots["follow"] = true;
+            $robots["max-image-preview"] = "large";
+            $robots["max-snippet"] = -1;
+            $robots["max-video-preview"] = -1;
+        }
+        return $robots;
+    }
+
+    /**
+     * Filter The SEO Framework robots meta array for virtual pages.
+     *
+     * @param array<string, bool|string>|mixed $meta
+     * @param mixed $id
+     * @return array<string, bool|string>
+     */
+    public function filter_tsf_robots_meta_array($meta = [], $id = 0)
+    {
+        $data = $this->get_page_data();
+        if (!empty($data)) {
+            if (!is_array($meta)) {
+                $meta = [];
+            }
+            $meta["noindex"] = false;
+            $meta["nofollow"] = false;
+            $meta["noarchive"] = false;
+            $meta["index"] = true;
+            $meta["follow"] = true;
+            $meta["max-image-preview"] = "large";
+            $meta["max-snippet"] = -1;
+            $meta["max-video-preview"] = -1;
+        }
+        return $meta;
+    }
+
+    /**
+     * Filter The SEO Framework robots meta string for virtual pages.
+     *
+     * @param string $robots
+     * @param mixed $id
+     * @return string
+     */
+    public function filter_tsf_robots_meta($robots = "", $id = 0)
+    {
+        $data = $this->get_page_data();
+        if (!empty($data)) {
+            return "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1";
+        }
+        return $robots;
+    }
+
+    /**
+     * Output Open Graph and Twitter Card social metadata for virtual pages when no SEO plugin is active.
+     */
+    public function output_social_meta_tags(): void
+    {
+        if (
+            function_exists("tsf") ||
+            class_exists("The_SEO_Framework\\Load") ||
+            defined("THE_SEO_FRAMEWORK_VERSION") ||
+            defined("WPSEO_VERSION") ||
+            defined("AIOSEO_VERSION")
+        ) {
+            return;
+        }
+
+        $data = $this->get_page_data();
+        if (empty($data) || empty($data["title"])) {
+            return;
+        }
+
+        $url = !empty($data["canonical_url"]) ? $data["canonical_url"] : ($data["url"] ?? "");
+        $site_name = function_exists("get_bloginfo") ? get_bloginfo("name") : "";
+        $locale = function_exists("get_locale") ? get_locale() : "de_DE";
+
+        echo '<meta property="og:locale" content="' . esc_attr($locale) . '" />' . "\n";
+        echo '<meta property="og:type" content="website" />' . "\n";
+        echo '<meta property="og:title" content="' . esc_attr($data["title"]) . '" />' . "\n";
+        if (!empty($data["description"])) {
+            echo '<meta property="og:description" content="' . esc_attr($data["description"]) . '" />' . "\n";
+        }
+        if (!empty($url)) {
+            echo '<meta property="og:url" content="' . esc_url($url) . '" />' . "\n";
+        }
+        if (!empty($site_name)) {
+            echo '<meta property="og:site_name" content="' . esc_attr($site_name) . '" />' . "\n";
+        }
+
+        if (!empty($data["service_image_id"]) && function_exists("wp_get_attachment_image_url")) {
+            $image_url = wp_get_attachment_image_url((int) $data["service_image_id"], "full");
+            if ($image_url) {
+                echo '<meta property="og:image" content="' . esc_url($image_url) . '" />' . "\n";
+                echo '<meta name="twitter:image" content="' . esc_url($image_url) . '" />' . "\n";
+            }
+        }
+
+        echo '<meta name="twitter:card" content="summary_large_image" />' . "\n";
+        echo '<meta name="twitter:title" content="' . esc_attr($data["title"]) . '" />' . "\n";
+        if (!empty($data["description"])) {
+            echo '<meta name="twitter:description" content="' . esc_attr($data["description"]) . '" />' . "\n";
+        }
+    }
+
+    /**
+     * Output Schema.org JSON-LD structured data for virtual pages.
+     */
+    public function output_schema_json_ld(): void
+    {
+        $data = $this->get_page_data();
+        if (empty($data) || empty($data["title"])) {
+            return;
+        }
+
+        $canonical_url = !empty($data["canonical_url"]) ? $data["canonical_url"] : ($data["url"] ?? "");
+        $site_url = function_exists("home_url") ? home_url("/") : "/";
+        $site_name = function_exists("get_bloginfo") ? get_bloginfo("name") : "";
+
+        $graph = [];
+
+        $graph[] = [
+            "@type" => "WebSite",
+            "@id"   => $site_url . "#website",
+            "url"   => $site_url,
+            "name"  => $site_name,
+        ];
+
+        $webpage = [
+            "@type"      => "WebPage",
+            "@id"        => $canonical_url . "#webpage",
+            "url"        => $canonical_url,
+            "name"       => $data["title"],
+            "isPartOf"   => [
+                "@id" => $site_url . "#website",
+            ],
+            "breadcrumb" => [
+                "@id" => $canonical_url . "#breadcrumb",
+            ],
+        ];
+        if (!empty($data["description"])) {
+            $webpage["description"] = $data["description"];
+        }
+        $graph[] = $webpage;
+
+        $graph[] = [
+            "@type"           => "BreadcrumbList",
+            "@id"             => $canonical_url . "#breadcrumb",
+            "itemListElement" => [
+                [
+                    "@type"    => "ListItem",
+                    "position" => 1,
+                    "name"     => !empty($site_name) ? $site_name : "Home",
+                    "item"     => $site_url,
+                ],
+                [
+                    "@type"    => "ListItem",
+                    "position" => 2,
+                    "name"     => $data["title"],
+                    "item"     => $canonical_url,
+                ],
+            ],
+        ];
+
+        if (!empty($data["service"]) && is_object($data["service"])) {
+            $service_entity = [
+                "@type"       => "Service",
+                "name"        => $data["service"]->post_title,
+                "description" => !empty($data["service_text"])
+                    ? (function_exists("wp_strip_all_tags")
+                        ? wp_strip_all_tags($data["service_text"])
+                        : strip_tags($data["service_text"]))
+                    : (!empty($data["description"]) ? $data["description"] : ""),
+                "provider"    => [
+                    "@type" => "LocalBusiness",
+                    "name"  => $site_name,
+                    "url"   => $site_url,
+                ],
+            ];
+
+            if (!empty($data["location"]) && is_object($data["location"])) {
+                $service_entity["areaServed"] = [
+                    "@type" => "AdministrativeArea",
+                    "name"  => $data["location"]->post_title,
+                ];
+            }
+
+            $graph[] = $service_entity;
+        }
+
+        $schema = [
+            "@context" => "https://schema.org",
+            "@graph"   => $graph,
+        ];
+
+        if (function_exists("apply_filters")) {
+            $schema = apply_filters("vpg_schema_json_ld", $schema, $data);
+        }
+
+        if (empty($schema)) {
+            return;
+        }
+
+        echo '<script type="application/ld+json">' . "\n";
+        echo json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . "\n";
+        echo '</script>' . "\n";
     }
 
     // ========================================================================

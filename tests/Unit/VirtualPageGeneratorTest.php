@@ -639,3 +639,187 @@ test('set_page_data allows manual override', function () {
     $generator->set_page_data($customData);
     expect($generator->get_page_data())->toBe($customData);
 });
+
+test('handle_virtual_page_status sets 404 to false and emits status 200 on virtual page', function () {
+    global $mock_query_vars, $mock_status_header, $wp_query;
+
+    $mock_query_vars = [
+        'vpg_template_id' => 10,
+        'vpg_service_slug' => 'mowing',
+        'vpg_location_slug' => 'berlin',
+    ];
+
+    $wp_query = new stdClass();
+    $wp_query->is_404 = true;
+    $mock_status_header = 404;
+
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Mowing in Berlin',
+    ]);
+
+    $generator->handle_virtual_page_status();
+
+    expect($wp_query->is_404)->toBeFalse();
+    expect($mock_status_header)->toBe(200);
+});
+
+test('filter_wp_robots sets index directives on virtual pages', function () {
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Mowing in Berlin',
+    ]);
+
+    $robots = [
+        'noindex' => true,
+        'nofollow' => true,
+        'max-image-preview' => 'none',
+    ];
+
+    $filtered = $generator->filter_wp_robots($robots);
+
+    expect($filtered)->not->toHaveKey('noindex');
+    expect($filtered)->not->toHaveKey('nofollow');
+    expect($filtered['index'])->toBeTrue();
+    expect($filtered['follow'])->toBeTrue();
+    expect($filtered['max-image-preview'])->toBe('large');
+    expect($filtered['max-snippet'])->toBe(-1);
+    expect($filtered['max-video-preview'])->toBe(-1);
+
+    $generator->set_page_data(null);
+    $unfiltered = $generator->filter_wp_robots($robots);
+    expect($unfiltered)->toBe($robots);
+});
+
+test('filter_tsf_robots_meta_array sets index directives on virtual pages', function () {
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Mowing in Berlin',
+    ]);
+
+    $meta = [
+        'noindex' => true,
+        'nofollow' => true,
+    ];
+
+    $filtered = $generator->filter_tsf_robots_meta_array($meta);
+
+    expect($filtered['noindex'])->toBeFalse();
+    expect($filtered['nofollow'])->toBeFalse();
+    expect($filtered['noarchive'])->toBeFalse();
+    expect($filtered['index'])->toBeTrue();
+    expect($filtered['follow'])->toBeTrue();
+    expect($filtered['max-image-preview'])->toBe('large');
+
+    $generator->set_page_data(null);
+    $unfiltered = $generator->filter_tsf_robots_meta_array($meta);
+    expect($unfiltered)->toBe($meta);
+});
+
+test('filter_tsf_robots_meta returns index directive string on virtual pages', function () {
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Mowing in Berlin',
+    ]);
+
+    $str = $generator->filter_tsf_robots_meta('noindex, nofollow');
+    expect($str)->toBe('index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+
+    $generator->set_page_data(null);
+    $unfiltered = $generator->filter_tsf_robots_meta('noindex, nofollow');
+    expect($unfiltered)->toBe('noindex, nofollow');
+});
+
+test('output_social_meta_tags echoes open graph and twitter card tags for virtual pages', function () {
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Mowing in Berlin',
+        'description' => 'Professional mowing in Berlin.',
+        'canonical_url' => 'http://example.com/mowing-in-berlin/',
+        'service_image_id' => 42,
+    ]);
+
+    ob_start();
+    $generator->output_social_meta_tags();
+    $output = ob_get_clean();
+
+    expect($output)->toContain('<meta property="og:type" content="website" />');
+    expect($output)->toContain('<meta property="og:title" content="Mowing in Berlin" />');
+    expect($output)->toContain('<meta property="og:description" content="Professional mowing in Berlin." />');
+    expect($output)->toContain('<meta property="og:url" content="http://example.com/mowing-in-berlin/" />');
+    expect($output)->toContain('<meta property="og:site_name" content="Gartenzebra" />');
+    expect($output)->toContain('<meta property="og:image" content="http://example.com/wp-content/uploads/image-42.jpg" />');
+    expect($output)->toContain('<meta name="twitter:card" content="summary_large_image" />');
+    expect($output)->toContain('<meta name="twitter:title" content="Mowing in Berlin" />');
+    expect($output)->toContain('<meta name="twitter:description" content="Professional mowing in Berlin." />');
+    expect($output)->toContain('<meta name="twitter:image" content="http://example.com/wp-content/uploads/image-42.jpg" />');
+});
+
+test('output_social_meta_tags outputs nothing when not on a virtual page', function () {
+    $generator = Generator::get_instance();
+    $generator->set_page_data(null);
+
+    ob_start();
+    $generator->output_social_meta_tags();
+    $output = ob_get_clean();
+
+    expect($output)->toBe('');
+});
+
+test('output_schema_json_ld outputs valid json-ld schema for virtual pages', function () {
+    $service = new WP_Post();
+    $service->ID = 10;
+    $service->post_title = 'Rasenpflege';
+    $service->post_name = 'rasenpflege';
+
+    $location = new WP_Post();
+    $location->ID = 20;
+    $location->post_title = 'Berlin';
+    $location->post_name = 'berlin';
+
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Rasenpflege in Berlin',
+        'description' => 'Professionelle Rasenpflege in Berlin.',
+        'service_text' => 'Bester Rasenschnitt.',
+        'canonical_url' => 'http://example.com/rasenpflege-in-berlin/',
+        'service' => $service,
+        'location' => $location,
+    ]);
+
+    ob_start();
+    $generator->output_schema_json_ld();
+    $output = ob_get_clean();
+
+    expect($output)->toContain('<script type="application/ld+json">');
+    expect($output)->toContain('https://schema.org');
+    expect($output)->toContain('"@type": "WebSite"');
+    expect($output)->toContain('"@type": "WebPage"');
+    expect($output)->toContain('"@type": "BreadcrumbList"');
+    expect($output)->toContain('"@type": "Service"');
+    expect($output)->toContain('"name": "Rasenpflege"');
+    expect($output)->toContain('"name": "Berlin"');
+});
+
+test('output_schema_json_ld respects vpg_schema_json_ld filter', function () {
+    global $mock_filter_callbacks;
+
+    $mock_filter_callbacks['vpg_schema_json_ld'] = [
+        function ($schema, $data) {
+            $schema['@graph'][] = ['@type' => 'CustomEntity', 'name' => 'Custom'];
+            return $schema;
+        },
+    ];
+
+    $generator = Generator::get_instance();
+    $generator->set_page_data([
+        'title' => 'Test Title',
+        'canonical_url' => 'http://example.com/test/',
+    ]);
+
+    ob_start();
+    $generator->output_schema_json_ld();
+    $output = ob_get_clean();
+
+    expect($output)->toContain('"@type": "CustomEntity"');
+});
